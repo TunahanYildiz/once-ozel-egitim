@@ -133,7 +133,9 @@ async function getPosts(locale: string): Promise<BlogPost[]> {
         summary: (t as any)[`summary_${locale}`] || t.summary_tr || '',
       })) as BlogPost[];
 
-    return [...dbPosts, ...templatePosts];
+    return [...dbPosts, ...templatePosts].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
   } catch {
     return MOCK_POSTS;
   }

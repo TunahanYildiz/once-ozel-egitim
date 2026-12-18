@@ -681,7 +681,7 @@ export const ARTICULATION_TEMPLATE_POST: BlogPostTemplate = {
 // 5. Çocuk Merkezli Oyun Terapisi Şablonu
 export const PLAY_THERAPY_TEMPLATE_POST: BlogPostTemplate = {
   id: '',
-  created_at: '',
+  created_at: '2026-10-14T09:00:00.000Z',
   slug: 'cocuk-merkezli-oyun-terapisi-nedir-ve-nasil-uygulanir',
   cover_url: '/images/cocuk-merkezli-oyun-terapisi-pendik.webp',
   published: true,
@@ -900,7 +900,7 @@ export const PLAY_THERAPY_TEMPLATE_POST: BlogPostTemplate = {
 // 6. Pediatrik Ergoterapi Şablonu
 export const PEDIATRIC_ERGOTHERAPY_TEMPLATE_POST: BlogPostTemplate = {
   id: '',
-  created_at: '',
+  created_at: '2026-10-11T09:00:00.000Z',
   slug: 'pediatrik-ergoterapi-nedir-cocuklarda-ince-motor-ve-gunluk-yasam-becerileri',
   cover_url: '/images/pediatrik-ergoterapi-ve-ince-motor-pendik.webp',
   published: true,
@@ -1169,7 +1169,7 @@ export const PEDIATRIC_ERGOTHERAPY_TEMPLATE_POST: BlogPostTemplate = {
 // 7. Yoğunlaştırılmış Kamp Eğitimi Şablonu
 export const INTENSIVE_CAMP_TEMPLATE_POST: BlogPostTemplate = {
   id: '',
-  created_at: '',
+  created_at: '2026-10-08T09:00:00.000Z',
   slug: 'otizm-ve-ozel-egitimde-yogunlastirilmis-kamp-egitimi-rehberi',
   cover_url: '/images/otizm-yogunlastirilmis-kamp-egitimi-pendik.webp',
   published: true,
@@ -1385,14 +1385,17 @@ export const INTENSIVE_CAMP_TEMPLATE_POST: BlogPostTemplate = {
 <p>Отправьте имеющиеся медицинские заключения координатору центра <strong>Önce Özel Eğitim</strong> для предварительного консилиума и бронирования дат интенсива.</p>`,
 };
 
+import { EXTRA_TEMPLATES } from './blogTemplatesExtra';
+
 export const ALL_TEMPLATES: BlogPostTemplate[] = [
+  ...EXTRA_TEMPLATES,
+  PLAY_THERAPY_TEMPLATE_POST,
+  PEDIATRIC_ERGOTHERAPY_TEMPLATE_POST,
+  INTENSIVE_CAMP_TEMPLATE_POST,
   SENSORY_TEMPLATE_POST,
   DYSLEXIA_TEMPLATE_POST,
   ADHD_TEMPLATE_POST,
   ARTICULATION_TEMPLATE_POST,
-  PLAY_THERAPY_TEMPLATE_POST,
-  PEDIATRIC_ERGOTHERAPY_TEMPLATE_POST,
-  INTENSIVE_CAMP_TEMPLATE_POST,
 ];
 
 

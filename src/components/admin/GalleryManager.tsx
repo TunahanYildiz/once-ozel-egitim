@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
-import { 
-  Upload, Trash2, Camera, RefreshCw, AlertCircle, 
-  CheckCircle2, Plus, Filter, Image as ImageIcon 
+import {
+  Upload, Trash2, Camera, RefreshCw, AlertCircle,
+  CheckCircle2, Plus, ZoomIn, X
 } from 'lucide-react';
 import Image from 'next/image';
 
@@ -15,6 +15,10 @@ interface GalleryItem {
   sort_order?: number;
 }
 
+interface GalleryManagerProps {
+  onDataChanged?: () => void;
+}
+
 const CATEGORIES = [
   { key: 'terapi', label: 'Terapi Odaları' },
   { key: 'egitim', label: 'Eğitim Sınıfları' },
@@ -22,17 +26,34 @@ const CATEGORIES = [
   { key: 'etkinlik', label: 'Etkinlikler & Sosyal' },
 ];
 
-export default function GalleryManager() {
+function extractStoragePath(imageUrl: string): string | null {
+  const marker = '/storage/v1/object/public/gallery_photos/';
+  const idx = imageUrl.indexOf(marker);
+  if (idx === -1) return null;
+  return decodeURIComponent(imageUrl.substring(idx + marker.length));
+}
+
+export default function GalleryManager({ onDataChanged }: GalleryManagerProps) {
   const [images, setImages] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('hepsi');
   const [uploadCategory, setUploadCategory] = useState('terapi');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [deletingUrl, setDeletingUrl] = useState<string | null>(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<GalleryItem | null>(null);
+  const [previewItem, setPreviewItem] = useState<GalleryItem | null>(null);
+  const [updatingCategoryUrl, setUpdatingCategoryUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const showSuccess = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(null), 3000);
+  };
 
   const fetchGallery = async () => {
     setLoading(true);
@@ -56,27 +77,34 @@ export default function GalleryManager() {
     fetchGallery();
   }, []);
 
-  // Fotoğraf Yükleme (Toplu veya tekil)
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const uploadFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) {
+      setErrorMsg('Lütfen geçerli görsel dosyaları seçiniz.');
+      return;
+    }
 
     setUploading(true);
+    setUploadProgress({ current: 0, total: files.length });
     setErrorMsg(null);
     setSuccessMsg(null);
 
     let successCount = 0;
+    let skippedCount = 0;
 
     try {
       for (let i = 0; i < files.length; i++) {
+        setUploadProgress({ current: i + 1, total: files.length });
         const file = files[i];
-        if (file.size > 15 * 1024 * 1024) continue; // 15MB limit
+        if (file.size > 15 * 1024 * 1024) {
+          skippedCount++;
+          continue;
+        }
 
         const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg';
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filePath = `gallery/${Date.now()}-${cleanName}.${fileExt}`;
+        const filePath = `gallery/${Date.now()}-${i}-${cleanName}.${fileExt}`;
 
-        // 1. Supabase Storage'a Yükle
         const { error: uploadError } = await supabase.storage
           .from('gallery_photos')
           .upload(filePath, file);
@@ -86,14 +114,12 @@ export default function GalleryManager() {
           continue;
         }
 
-        // 2. Public URL Al
         const { data: publicUrlData } = supabase.storage
           .from('gallery_photos')
           .getPublicUrl(filePath);
 
         const imageUrl = publicUrlData.publicUrl;
 
-        // 3. gallery_images Tablosuna Kaydet
         const { error: dbError } = await supabase
           .from('gallery_images')
           .insert([{
@@ -102,17 +128,16 @@ export default function GalleryManager() {
             sort_order: images.length + successCount + 1,
           }]);
 
-        if (dbError) {
-          console.error('Database insert error:', dbError);
-        } else {
+        if (!dbError) {
           successCount++;
         }
       }
 
       if (successCount > 0) {
-        setSuccessMsg(`${successCount} adet fotoğraf galeriye başarıyla eklendi!`);
-        setTimeout(() => setSuccessMsg(null), 3000);
+        const extra = skippedCount > 0 ? ` (${skippedCount} dosya 15MB sınırını aştığı için atlandı)` : '';
+        showSuccess(`${successCount} adet fotoğraf galeriye başarıyla eklendi!${extra}`);
         await fetchGallery();
+        onDataChanged?.();
       } else {
         setErrorMsg('Fotoğraflar yüklenirken bir hata oluştu.');
       }
@@ -120,19 +145,56 @@ export default function GalleryManager() {
       setErrorMsg(`Hata: ${err.message}`);
     } finally {
       setUploading(false);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  // Fotoğraf Silme
-  const handleDelete = async (item: GalleryItem) => {
-    if (!confirm('Bu fotoğrafı galeriden silmek istediğinizden emin misiniz?')) {
-      return;
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      await uploadFiles(e.target.files);
     }
+  };
 
-    setDeletingUrl(item.image_url);
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (!uploading && e.dataTransfer.files?.length) {
+      await uploadFiles(e.dataTransfer.files);
+    }
+  };
+
+  const handleCategoryChange = async (item: GalleryItem, newCategory: string) => {
+    setUpdatingCategoryUrl(item.image_url);
+    setErrorMsg(null);
     try {
-      // Tablodan sil
+      let query = supabase.from('gallery_images').update({ category: newCategory });
+      if (item.id) {
+        query = query.eq('id', item.id);
+      } else {
+        query = query.eq('image_url', item.image_url);
+      }
+      const { error } = await query;
+      if (error) throw error;
+
+      setImages(images.map(img =>
+        img.image_url === item.image_url ? { ...img, category: newCategory } : img
+      ));
+      onDataChanged?.();
+      showSuccess('Fotoğraf kategorisi güncellendi.');
+    } catch (err: any) {
+      setErrorMsg(`Kategori güncellenemedi: ${err.message}`);
+    } finally {
+      setUpdatingCategoryUrl(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteItem) return;
+    const item = confirmDeleteItem;
+    setDeletingUrl(item.image_url);
+    setErrorMsg(null);
+    try {
       let query = supabase.from('gallery_images').delete();
       if (item.id) {
         query = query.eq('id', item.id);
@@ -143,11 +205,18 @@ export default function GalleryManager() {
       const { error } = await query;
       if (error) throw error;
 
+      // Best-effort storage cleanup if uploaded to gallery_photos bucket
+      const storagePath = extractStoragePath(item.image_url);
+      if (storagePath && storagePath.startsWith('gallery/')) {
+        await supabase.storage.from('gallery_photos').remove([storagePath]).catch(() => {});
+      }
+
       setImages(images.filter(img => img.image_url !== item.image_url));
-      setSuccessMsg('Fotoğraf galeriden silindi.');
-      setTimeout(() => setSuccessMsg(null), 2500);
+      setConfirmDeleteItem(null);
+      onDataChanged?.();
+      showSuccess('Fotoğraf galeriden silindi.');
     } catch (err: any) {
-      alert(`Silme işlemi başarısız: ${err.message}`);
+      setErrorMsg(`Silme işlemi başarısız: ${err.message}`);
     } finally {
       setDeletingUrl(null);
     }
@@ -173,7 +242,7 @@ export default function GalleryManager() {
         <div className="flex items-center gap-3">
           <button
             onClick={fetchGallery}
-            className="p-2.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+            className="p-2.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
             title="Yenile"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -208,15 +277,24 @@ export default function GalleryManager() {
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-              Dosya Seçimi
+              Dosya Seçimi veya Sürükle-Bırak
             </label>
-            <div 
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-200 hover:border-[var(--color-primary)] rounded-xl py-3 px-4 text-center cursor-pointer hover:bg-slate-50 transition-all flex items-center justify-center gap-3 group"
+            <div
+              onClick={() => !uploading && fileInputRef.current?.click()}
+              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-xl py-3 px-4 text-center cursor-pointer transition-all flex items-center justify-center gap-3 group ${
+                isDragging
+                  ? 'border-[var(--color-primary)] bg-[var(--color-primary)]/5'
+                  : 'border-slate-200 hover:border-[var(--color-primary)] hover:bg-slate-50'
+              }`}
             >
-              <Upload className="w-5 h-5 text-slate-400 group-hover:text-[var(--color-primary)] transition-colors" />
+              <Upload className={`w-5 h-5 transition-colors ${isDragging ? 'text-[var(--color-primary)]' : 'text-slate-400 group-hover:text-[var(--color-primary)]'}`} />
               <span className="text-xs font-bold text-slate-700">
-                {uploading ? 'Yükleniyor...' : 'Bilgisayarınızdan Fotoğraf Seçin (Toplu Seçilebilir)'}
+                {uploading && uploadProgress
+                  ? `Yükleniyor (${uploadProgress.current} / ${uploadProgress.total})...`
+                  : 'Fotoğrafları Seçin veya Buraya Sürükleyin (Toplu Yükleme)'}
               </span>
             </div>
             <input
@@ -234,7 +312,9 @@ export default function GalleryManager() {
         {uploading && (
           <div className="flex items-center justify-center gap-2 text-xs font-bold text-[var(--color-primary)] py-2 bg-slate-50 rounded-xl">
             <div className="w-4 h-4 border-2 border-[var(--color-primary)]/30 border-t-[var(--color-primary)] rounded-full animate-spin" />
-            <span>Fotoğraflar Supabase Storage'a yükleniyor, lütfen bekleyin...</span>
+            <span>
+              Fotoğraflar yükleniyor ({uploadProgress?.current || 1} / {uploadProgress?.total || 1}), lütfen bekleyin...
+            </span>
           </div>
         )}
       </div>
@@ -258,7 +338,7 @@ export default function GalleryManager() {
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         <button
           onClick={() => setActiveFilter('hepsi')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             activeFilter === 'hepsi'
               ? 'bg-[var(--color-primary)] text-white shadow-sm'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -272,7 +352,7 @@ export default function GalleryManager() {
             <button
               key={cat.key}
               onClick={() => setActiveFilter(cat.key)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeFilter === cat.key
                   ? 'bg-[var(--color-primary)] text-white shadow-sm'
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -298,15 +378,18 @@ export default function GalleryManager() {
           <p className="text-xs text-slate-400">Yukarıdaki panelden bu kategori için fotoğraf yükleyebilirsiniz.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {filteredImages.map((img, idx) => {
             const catLabel = CATEGORIES.find(c => c.key === img.category)?.label || img.category;
             return (
-              <div 
+              <div
                 key={img.id || img.image_url || idx}
                 className="group relative bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col"
               >
-                <div className="relative aspect-square w-full bg-slate-100 overflow-hidden">
+                <div
+                  className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden cursor-pointer"
+                  onClick={() => setPreviewItem(img)}
+                >
                   <Image
                     src={img.image_url}
                     alt={catLabel}
@@ -314,28 +397,110 @@ export default function GalleryManager() {
                     className="object-cover group-hover:scale-105 transition-transform duration-300"
                     sizes="(max-width: 768px) 50vw, 25vw"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-between p-3">
-                    <span className="text-[11px] font-bold text-white bg-black/40 px-2 py-0.5 rounded-md backdrop-blur-xs">
-                      {catLabel}
-                    </span>
-
-                    <button
-                      onClick={() => handleDelete(img)}
-                      disabled={deletingUrl === img.image_url}
-                      className="p-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm transition-colors disabled:opacity-50"
-                      title="Fotoğrafı Sil"
-                    >
-                      {deletingUrl === img.image_url ? (
-                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                  <div className="absolute top-2 right-2 p-1.5 bg-black/50 text-white rounded-lg sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <ZoomIn className="w-3.5 h-3.5" />
                   </div>
+                </div>
+
+                {/* Always-accessible Footer Controls (works great on mobile too) */}
+                <div className="p-2.5 flex items-center justify-between gap-2 bg-white border-t border-slate-100">
+                  <select
+                    value={img.category}
+                    disabled={updatingCategoryUrl === img.image_url}
+                    onChange={(e) => handleCategoryChange(img, e.target.value)}
+                    className="flex-1 min-w-0 text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)] cursor-pointer"
+                    title="Kategoriyi Değiştir"
+                  >
+                    {CATEGORIES.map(c => (
+                      <option key={c.key} value={c.key}>{c.label}</option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteItem(img)}
+                    disabled={deletingUrl === img.image_url}
+                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50 cursor-pointer flex-shrink-0"
+                    title="Fotoğrafı Sil"
+                  >
+                    {deletingUrl === img.image_url ? (
+                      <div className="w-3.5 h-3.5 border-2 border-rose-600/30 border-t-rose-600 rounded-full animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Preview Lightbox Modal */}
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setPreviewItem(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewItem(null)}
+            className="absolute top-4 right-4 p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="relative max-w-4xl w-full max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            <Image
+              src={previewItem.image_url}
+              alt={previewItem.category}
+              width={1200}
+              height={900}
+              className="w-full h-auto max-h-[85vh] object-contain rounded-2xl"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {confirmDeleteItem && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !deletingUrl && setConfirmDeleteItem(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center flex-shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">Fotoğrafı Sil</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Bu fotoğrafı galeriden kalıcı olarak silmek istediğinizden emin misiniz?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={!!deletingUrl}
+                onClick={() => setConfirmDeleteItem(null)}
+                className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={!!deletingUrl}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {deletingUrl ? 'Siliniyor...' : 'Evet, Sil'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

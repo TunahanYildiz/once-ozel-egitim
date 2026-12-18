@@ -57,6 +57,12 @@ async function getPostFromSupabase(slug: string, locale: string): Promise<any | 
   }
 }
 
+function toAbsoluteUrl(url?: string | null): string {
+  if (!url) return `${BASE_URL}/og-image.png`;
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  return `${BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
 // SEO: Generate dynamic metadata for each blog post
 export async function generateMetadata({
   params,
@@ -101,6 +107,7 @@ export async function generateMetadata({
 
   const fullTitle = `${title} | Önce Özel Eğitim`;
   const path = `/blog/${slug}`;
+  const absoluteImageUrl = toAbsoluteUrl(imageUrl);
 
   return {
     title: fullTitle,
@@ -120,7 +127,7 @@ export async function generateMetadata({
       description,
       url: `${BASE_URL}/${locale}${path}`,
       siteName: 'Önce Özel Eğitim',
-      images: [{ url: imageUrl, width: 1200, height: 630, alt: title }],
+      images: [{ url: absoluteImageUrl, width: 1200, height: 630, alt: title }],
       locale: locale === 'tr' ? 'tr_TR' : locale === 'en' ? 'en_US' : locale === 'de' ? 'de_DE' : 'ru_RU',
       type: 'article',
     },
@@ -128,7 +135,7 @@ export async function generateMetadata({
       card: 'summary_large_image',
       title: fullTitle,
       description,
-      images: [imageUrl],
+      images: [absoluteImageUrl],
     },
   };
 }
@@ -222,8 +229,9 @@ export default async function BlogPostDetailPage({
     '@type': 'BlogPosting',
     'headline': post.title,
     'description': post.summary,
-    'image': post.cover_url,
+    'image': toAbsoluteUrl(post.cover_url),
     'datePublished': post.created_at,
+    'inLanguage': locale,
     'author': {
       '@type': 'Organization',
       'name': 'Önce Özel Eğitim',
@@ -332,7 +340,7 @@ export default async function BlogPostDetailPage({
           <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-8 md:p-12 mb-12">
             {post.content_html ? (
               <div 
-                className="space-y-6 text-gray-700 leading-relaxed text-lg [&>h1]:text-3xl [&>h1]:font-extrabold [&>h1]:text-[var(--color-primary)] [&>h1]:mt-8 [&>h1]:mb-4 [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--color-primary)] [&>h2]:mt-8 [&>h2]:mb-4 [&>h3]:text-xl [&>h3]:font-bold [&>h3]:text-[var(--color-primary)] [&>h3]:mt-6 [&>h3]:mb-3 [&>p]:mb-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:mb-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:mb-4 [&>strong]:font-bold [&>b]:font-bold [&>em]:italic"
+                className="space-y-6 text-gray-700 leading-relaxed text-lg [&>h1]:text-3xl [&>h1]:font-extrabold [&>h1]:text-[var(--color-primary)] [&>h1]:mt-8 [&>h1]:mb-4 [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-[var(--color-primary)] [&>h2]:mt-8 [&>h2]:mb-4 [&>h3]:text-xl [&>h3]:font-bold [&>h3]:text-[var(--color-primary)] [&>h3]:mt-6 [&>h3]:mb-3 [&>p]:mb-4 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:mb-4 [&>ul>li]:mb-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:mb-4 [&>ol>li]:mb-2 [&>blockquote]:border-l-4 [&>blockquote]:border-[var(--color-secondary)] [&>blockquote]:bg-slate-50 [&>blockquote]:pl-5 [&>blockquote]:pr-4 [&>blockquote]:py-3 [&>blockquote]:my-6 [&>blockquote]:rounded-r-2xl [&>blockquote]:italic [&>blockquote]:text-slate-700 [&>a]:text-[var(--color-secondary)] [&>a]:underline [&>strong]:font-bold [&>b]:font-bold [&>em]:italic"
                 dangerouslySetInnerHTML={{ __html: post.content_html }} 
               />
             ) : (
@@ -387,6 +395,10 @@ export default async function BlogPostDetailPage({
                 const waText = encodeURIComponent(
                   locale === 'tr'
                     ? `Merhaba, web sitenizdeki "${post.title}" başlıklı yazınızı okudum. Çocuğum için ücretsiz değerlendirme ve detaylı bilgi alabilir miyim?`
+                    : locale === 'de'
+                    ? `Hallo, ich habe Ihren Artikel "${post.title}" gelesen. Kann ich weitere Informationen und eine kostenlose Erstberatung für mein Kind erhalten?`
+                    : locale === 'ru'
+                    ? `Здравствуйте, я прочитал(а) вашу статью «${post.title}». Могу ли я получить подробную информацию и записаться на бесплатную консультацию для ребёнка?`
                     : `Hello, I read your article "${post.title}". Could I get more information and schedule a free evaluation for my child?`
                 );
                 const waUrl = `https://wa.me/905535575515?text=${waText}`;
